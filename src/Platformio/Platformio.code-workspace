@@ -1,0 +1,11 @@
+{
+	"folders": [
+		{
+			"path": "."
+		},
+		{
+			"path": "../Arduino/ESP32-S3_usb_sound_card"
+		}
+	],
+	"settings": {}
+}
