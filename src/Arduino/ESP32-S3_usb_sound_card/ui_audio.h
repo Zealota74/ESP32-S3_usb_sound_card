@@ -14,9 +14,9 @@ extern "C" {
 #endif
 
 /* Po AUDIO_Init(). startup_vol_db: limit startowy w dB (do dopisku LIMIT w OSD głośności). */
-void AUDIOUI_Init(int startup_vol_db);
+void UI_Audio_Init(int startup_vol_db);
 
-void AUDIOUI_Sync(uint32_t now_ms);
+void UI_Audio_Sync(uint32_t now_ms);
 
 #ifdef __cplusplus
 }

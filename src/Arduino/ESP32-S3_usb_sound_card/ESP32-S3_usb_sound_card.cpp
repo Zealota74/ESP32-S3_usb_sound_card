@@ -16,7 +16,7 @@
 #include "input.h"
 #include "ui_oled.h"
 #include "controls.h"
-#include "audio_ui.h"
+#include "ui_audio.h"
 
 // =============================================
 
@@ -57,7 +57,7 @@ void setup() {
 	}
 	DSP_Init();
 
-	AUDIOUI_Init( STARTUP_VOL_DB );
+	UI_Audio_Init( STARTUP_VOL_DB );
 	CONTROLS_Init();                  /* po AUDIO_Init(): dwuklik zależy od limitu startowego */
 }
 // ----------------------------------------------------------------------------------------
@@ -69,7 +69,7 @@ void loop() {
 	AUDIO_Poll( now );                /* źródło, głośność, limit startowy, widmo */
 	DSP_Poll();
 
-	AUDIOUI_Sync( now );              /* audio -> UI */
+	UI_Audio_Sync( now );              /* UI -> Audio */
 	UI_Loop( now );
 
 #if AUDIO_DIAG_SERIAL

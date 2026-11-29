@@ -8,7 +8,7 @@
 
 #include "ui_oled.h"
 #include "ui_bars.h"
-#include "audio_ui.h"
+#include "ui_audio.h"
 
 #define VOL_DIAG_SERIAL     0        /* 1 = log "VOL host=... -> ...%" przy zmianie głośności */
 #define OLED_PERIOD_MS      100      /* odświeżanie liczników ekranu STAT */
@@ -19,7 +19,7 @@ static_assert( UI_SPEC_MAX_BARS == DSP_SPECTRUM_MAX_BANDS, "UI_SPEC_MAX_BARS (ui
 static int s_startupDb = 0;
 
 // ---------------------------------------------------------------------------------------------
-void AUDIOUI_Init( int startup_vol_db ) {
+void UI_Audio_Init( int startup_vol_db ) {
 	s_startupDb = startup_vol_db;
 	UI_SetGuard( AUDIO_GuardActive(), (float)s_startupDb );
 }
@@ -80,7 +80,7 @@ static void syncSpectrum( uint32_t now ) {
 	}
 }
 // =============================================================================================
-void AUDIOUI_Sync( uint32_t now ) {
+void UI_Audio_Sync( uint32_t now ) {
 	syncVolume();
 	syncSpectrum( now );
 }
