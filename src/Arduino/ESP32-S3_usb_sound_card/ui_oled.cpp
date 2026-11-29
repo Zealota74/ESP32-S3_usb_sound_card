@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "ui_oled.h"
+#include "src/AUDIO/audio_config.h"   /* AUDIO_VOLUME_MODE: opis głośności na ekranie STAT */
 
 static U8G2_SH1122_256X64_F_4W_HW_SPI u8g2( U8G2_R2, CS_OLED, DC_OLED, RESET_OLED );
 
@@ -226,7 +227,11 @@ static void drawStat( void ) {
 	u8g2.drawStr( 0, 26, txt );
 	snprintf( txt, sizeof( txt ), "USB %lu", (unsigned long)s_dbgUsb );
 	u8g2.drawStr( 0, 40, txt );
+#if AUDIO_VOLUME_MODE == AUDIO_VOLUME_ASYNC
+	snprintf( txt, sizeof( txt ), "VOL %d (%d dB)%s", (int)s_pct, (int)s_hostDb, s_mute ? " MUTE" : "" );   /* dB do DAC */
+#else
 	snprintf( txt, sizeof( txt ), "VOL %d (host %d dB)%s", (int)s_pct, (int)s_hostDb, s_mute ? " MUTE" : "" );
+#endif
 	u8g2.drawStr( 0, 54, txt );
 
 	snprintf( txt, sizeof( txt ), "FFT %lu us", (unsigned long)s_dbgFftUs );

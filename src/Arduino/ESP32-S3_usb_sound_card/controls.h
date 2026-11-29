@@ -4,7 +4,8 @@
  * input.* jest czystym modułem sprzętowym (piny, timer, debounce, IR) i nie zna reszty systemu.
  * Tu leżą callbacki i ich rejestracja:
  *   enkoder: obrót = głośność (gdy okienko menu otwarte: zmiana wartości w okienku),
- *            klik = mute, dwuklik = zwolnienie limitu startowego, długie = ekran STAT <-> SPECTRUM,
+ *            klik = mute, dwuklik = zwolnienie limitu startowego (tylko AUDIO_VOLUME_SYNC), długie = ekran STAT <-> SPECTRUM,
+ *            w trybie AUDIO_VOLUME_ASYNC obrót i klik działają na głośności lokalnej (DAC), nie na suwaku systemu,
  *   A (Right) / C (Left) = następny / poprzedni utwór,
  *   B (Up) / D (Down)    = poprzednie / następne okienko menu (menu_oled.*).
  * Klawisze A..D i pilot IR wywołują te same funkcje (mapowanie kodów IR w input.h).

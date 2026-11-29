@@ -6,6 +6,10 @@
  * Nie zna DSP: analizy sygnału (widmo) podłączają się przez AUDIO_SetTap(),
  * patrz dsp_manage.h.
  *
+ * Tryb głośności wybiera AUDIO_VOLUME_MODE w AUDIO/audio_config.h:
+ *   AUDIO_VOLUME_SYNC  - głośność sprzężona z suwakiem systemu (host),
+ *   AUDIO_VOLUME_ASYNC - głośność lokalna, regulowana tylko enkoderem i podawana do DAC (host ignorowany).
+ *
  * Użycie:
  *   setup(): AUDIO_Init(&cfg)
  *   loop():  AUDIO_Poll(millis()) w każdym przebiegu
@@ -65,7 +69,10 @@ uint32_t AUDIO_GetSampleRate(void);
  * ten wskaźnik w init(), program główny go nie używa. */
 uint32_t AUDIO_Push(const uint8_t *data, uint32_t bytes);
 
-/* Głośność: stan z ostatniego AUDIO_Poll(), zmiana o 'ticks' poziomów (+/-), mute. */
+/* Głośność: zmiana o 'ticks' poziomów (+/-), mute i odczyt stanu dla UI.
+ * SYNC:  stan z ostatniego AUDIO_Poll(); ticks i mute trafiają do hosta jako klawisze HID.
+ * ASYNC: stan lokalny, aktualny od razu po AUDIO_VolumeStep()/AUDIO_MuteToggle(); host nie jest dotykany.
+ *        W polach host_db/host_level/host_percent AUDIO_Volume_t są wtedy wartości lokalne (dB do DAC, poziom, %). */
 void AUDIO_GetVolume(AUDIO_Volume_t *v);
 void AUDIO_VolumeStep(int32_t ticks);
 void AUDIO_MuteToggle(void);
@@ -75,7 +82,8 @@ void AUDIO_MuteToggle(void);
 void AUDIO_MediaKey(AUDIO_MediaKey_t key);
 
 /* Limit startowy: 1 = aktywny (źródło nie przyjęło głośności startowej i host
- * jeszcze się nie odezwał). Zdejmuje go odezwanie się hosta albo AUDIO_GuardRelease(). */
+ * jeszcze się nie odezwał). Zdejmuje go odezwanie się hosta albo AUDIO_GuardRelease().
+ * W trybie ASYNC limit nie istnieje: zawsze 0. */
 int  AUDIO_GuardActive(void);
 void AUDIO_GuardRelease(void);
 

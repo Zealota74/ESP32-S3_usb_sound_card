@@ -34,9 +34,42 @@
 #define AUDIO_SOURCE_WIFI       2     /* miejsce na przyszłe źródło (audio_src_wifi.cpp) */
 #define AUDIO_SOURCE            AUDIO_SOURCE_USB
 
-/* ---- Okres odświeżania głośności ze źródła (ms) ---- */
+/* ---- Okres odświeżania głośności ze źródła (ms); tylko AUDIO_VOLUME_SYNC ---- */
 #ifndef AUDIO_VOL_POLL_MS
 #define AUDIO_VOL_POLL_MS       50
+#endif
+
+/* ---- Tryb regulacji głośności (kompilowany jeden) ----
+ * AUDIO_VOLUME_SYNC  - synchroniczny: głośność urządzenia jest sprzężona z suwakiem systemu (mikserem hosta).
+ *                      Enkoder wysyła klawisze HID, a tor audio stosuje dB ustawione przez hosta.
+ * AUDIO_VOLUME_ASYNC - asynchroniczny: enkoder reguluje wyłącznie głośność lokalną, podawaną do DAC.
+ *                      Suwak i mute w systemie nie wpływają na dźwięk, a enkoder nie rusza suwaka systemu
+ *                      (nie są wysyłane klawisze HID głośności/mute).
+ * Wybór: zmień wartość AUDIO_VOLUME_MODE poniżej albo zdefiniuj ją w opcjach kompilacji
+ * (np. -DAUDIO_VOLUME_MODE=AUDIO_VOLUME_ASYNC albo -DAUDIO_VOLUME_MODE=2). */
+#define AUDIO_VOLUME_SYNC       1
+#define AUDIO_VOLUME_ASYNC      2
+#ifndef AUDIO_VOLUME_MODE
+#define AUDIO_VOLUME_MODE       AUDIO_VOLUME_SYNC
+#endif
+
+#if ( AUDIO_VOLUME_MODE != AUDIO_VOLUME_SYNC ) && ( AUDIO_VOLUME_MODE != AUDIO_VOLUME_ASYNC )
+  #error "AUDIO_VOLUME_MODE musi byc AUDIO_VOLUME_SYNC (1) albo AUDIO_VOLUME_ASYNC (2)"
+#endif
+
+#if AUDIO_VOLUME_MODE == AUDIO_VOLUME_ASYNC
+/* Skala głośności lokalnej: poziomy 0..AUDIO_LOCAL_VOL_LEVELS-1, jeden tick enkodera = jeden poziom.
+ * Poziom 0 = cisza, najwyższy poziom = 0 dB (pełna), każdy niższy o AUDIO_LOCAL_VOL_STEP_DB.
+ * Przy domyślnych 32 poziomach i 2 dB najcichszy słyszalny poziom (1) to -60 dB. */
+#ifndef AUDIO_LOCAL_VOL_LEVELS
+#define AUDIO_LOCAL_VOL_LEVELS  32
+#endif
+#ifndef AUDIO_LOCAL_VOL_STEP_DB
+#define AUDIO_LOCAL_VOL_STEP_DB 2.0f
+#endif
+#if AUDIO_LOCAL_VOL_LEVELS < 3
+  #error "AUDIO_LOCAL_VOL_LEVELS musi byc >= 3"
+#endif
 #endif
 
 #endif /* AUDIO_CONFIG_H */

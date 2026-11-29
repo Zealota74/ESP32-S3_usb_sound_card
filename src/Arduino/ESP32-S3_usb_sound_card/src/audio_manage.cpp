@@ -3,6 +3,10 @@
  *
  * Łączy: źródło (audio_source.h) -> FIFO -> drift -> [tap dla DSP] -> mnożnik głośności -> wyjście (audio_out.h).
  * Nie zawiera nic z USB, I2S, Arduino ani analizy widma.
+ *
+ * Głośność (AUDIO_VOLUME_MODE w audio_config.h):
+ *   AUDIO_VOLUME_SYNC  - mnożnik pochodzi od źródła (dB ustawione przez hosta), enkoder steruje suwakiem hosta,
+ *   AUDIO_VOLUME_ASYNC - mnożnik pochodzi z lokalnej skali poziomów tego pliku, host jest ignorowany.
  */
 #include <math.h>
 #include <string.h>
@@ -57,9 +61,22 @@ static volatile float s_guardGain = 1.0f;
 /* Tap dla DSP: ustawia loop (AUDIO_SetTap), wywołuje task wyjścia. Wskaźnik 32-bitowy, zapis atomowy. */
 static AUDIO_TapFn volatile s_tap = NULL;
 
-/* Cache głośności (odświeżany w AUDIO_Poll) i znacznik czasu ostatniego odświeżenia. */
+/* Cache głośności: SYNC odświeża go AUDIO_Poll z okresem AUDIO_VOL_POLL_MS, ASYNC przy każdej zmianie lokalnej. */
 static AUDIO_Volume_t s_vol;
+#if AUDIO_VOLUME_MODE == AUDIO_VOLUME_SYNC
 static uint32_t       s_tVol = 0;
+#endif
+
+#if AUDIO_VOLUME_MODE == AUDIO_VOLUME_ASYNC
+/* Głośność lokalna. Zapisują ją wyłącznie funkcje wołane z loop() (enkoder, AUDIO_Init), a task wyjścia
+ * czyta tylko s_gainTarget (32-bitowy float, zapis atomowy), więc osobna synchronizacja nie jest potrzebna. */
+#define LOCAL_LEVEL_MAX    ( AUDIO_LOCAL_VOL_LEVELS - 1 )
+#define LOCAL_MUTE_DB      ( -99.0f )      /* dB raportowane dla poziomu 0 (cisza) */
+
+static int      s_locLevel = 0;            /* 0..LOCAL_LEVEL_MAX, 0 = cisza */
+static bool     s_locMute = false;         /* mute przyciskiem; poziom zostaje zapamiętany */
+static uint32_t s_locCtrl = 0;             /* liczba zmian lokalnych (odpowiednik ctrl_count hosta) */
+#endif
 
 // ---------------------------------------------------------------------------------------------
 /* Poziom docelowy FIFO dla danej częstotliwości: stały czas AUDIO_FIFO_TARGET_MS, pełne ramki. */
@@ -75,6 +92,42 @@ static bool rateSupported( uint32_t rate ) {
 	}
 	return false;
 }
+// ---------------------------------------------------------------------------------------------
+#if AUDIO_VOLUME_MODE == AUDIO_VOLUME_ASYNC
+/* Poziom lokalny -> dB (najwyższy = 0 dB, każdy niższy o AUDIO_LOCAL_VOL_STEP_DB; 0 = cisza). */
+static float localLevelDb( int level ) {
+	if ( level <= 0 ) return LOCAL_MUTE_DB;
+	if ( level >= LOCAL_LEVEL_MAX ) return 0.0f;
+	return -(float)( LOCAL_LEVEL_MAX - level ) * AUDIO_LOCAL_VOL_STEP_DB;
+}
+// ---------------------------------------------------------------------------------------------
+/* dB -> najbliższy poziom lokalny (min. 1: głośność startowa nigdy nie wycisza, 0 dB i więcej = maksimum). */
+static int localLevelFromDb( int db ) {
+	int level;
+
+	if ( db >= 0 ) return LOCAL_LEVEL_MAX;
+	level = LOCAL_LEVEL_MAX - (int)lrintf( (float)( -db ) / AUDIO_LOCAL_VOL_STEP_DB );
+	return ( level < 1 ) ? 1 : level;
+}
+// ---------------------------------------------------------------------------------------------
+/* Przelicza stan lokalny na mnożnik toru audio i na dane dla UI (AUDIO_GetVolume). */
+static void localApply( void ) {
+	float db = localLevelDb( s_locLevel );
+	int mute = ( s_locMute || s_locLevel <= 0 ) ? 1 : 0;
+
+	s_vol.host_db      = db;                                      /* w trybie ASYNC: dB podawane do DAC */
+	s_vol.gain         = ( s_locLevel <= 0 ) ? 0.0f : powf( 10.0f, db / 20.0f );
+	s_vol.level        = s_locLevel;
+	s_vol.level_max    = LOCAL_LEVEL_MAX;
+	s_vol.host_level   = s_locLevel;
+	s_vol.host_percent = s_locLevel * 100 / LOCAL_LEVEL_MAX;
+	s_vol.mute         = mute;
+	s_vol.busy         = 0;
+	s_vol.ctrl_count   = s_locCtrl;
+
+	s_gainTarget = mute ? 0.0f : s_vol.gain;
+}
+#endif
 // ---------------------------------------------------------------------------------------------
 uint32_t AUDIO_Push( const uint8_t * data, uint32_t bytes ) {
 	return FIFO_Write( &s_fifo, data, bytes );
@@ -171,11 +224,24 @@ int AUDIO_Init( const AUDIO_Config_t * cfg ) {
 	oc.block_frames = AUDIO_BLOCK_FRAMES;
 	if ( !AUDIO_OUT_Init( &oc ) ) return AUDIO_ERR_OUT;
 
+#if AUDIO_VOLUME_MODE == AUDIO_VOLUME_SYNC
 	/* głośność startowa: źródło, a przy niepowodzeniu awaryjny limit w torze audio */
 	s_guardGain = powf( 10.0f, (float)cfg->startup_vol_db / 20.0f );
 	accepted = s_src->init( AUDIO_Push, cfg->startup_vol_db );
 	s_guardActive = !accepted;
 	s_gainTarget = ( s_src->get_volume != NULL ) ? 0.0f : 1.0f; /* bez głośności ze źródła: bez tłumienia */
+#else
+	/* głośność startowa jest lokalna (poziom na podstawie startup_vol_db), a źródło dostaje 0 dB, żeby nic nie tłumiło
+	 * po stronie hosta; limit startowy niepotrzebny, bo mnożnik lokalny działa od pierwszego bloku */
+	(void)accepted;
+	s_locLevel = localLevelFromDb( cfg->startup_vol_db );
+	s_locMute = false;
+	s_locCtrl = 0;
+	s_guardGain = 1.0f;
+	s_guardActive = false;
+	localApply();
+	s_src->init( AUDIO_Push, 0 );
+#endif
 
 	if ( !AUDIO_OUT_Start( audioFill, NULL ) ) return AUDIO_ERR_OUT;
 	return AUDIO_OK;
@@ -206,6 +272,7 @@ void AUDIO_Poll( uint32_t now_ms ) {
 		}
 	}
 
+#if AUDIO_VOLUME_MODE == AUDIO_VOLUME_SYNC
 	if ( s_src->get_volume != NULL && now_ms - s_tVol >= AUDIO_VOL_POLL_MS ) {
 		s_tVol = now_ms;
 		s_src->get_volume( &s_vol );
@@ -215,6 +282,9 @@ void AUDIO_Poll( uint32_t now_ms ) {
 		/* mute strony sterującej wycisza też wyjście (wcześniej tylko zmieniał napis na OLED) */
 		s_gainTarget = s_vol.mute ? 0.0f : s_vol.gain;
 	}
+#else
+	(void)now_ms;   /* ASYNC: głośność host nie ma wpływu, stan lokalny zmienia się tylko w VolumeStep/MuteToggle */
+#endif
 }
 // ---------------------------------------------------------------------------------------------
 uint32_t AUDIO_GetSampleRate( void ) {
@@ -226,11 +296,31 @@ void AUDIO_GetVolume( AUDIO_Volume_t * v ) {
 }
 // ---------------------------------------------------------------------------------------------
 void AUDIO_VolumeStep( int32_t ticks ) {
+#if AUDIO_VOLUME_MODE == AUDIO_VOLUME_SYNC
 	if ( s_src != NULL && s_src->volume_step != NULL ) s_src->volume_step( ticks );
+#else
+	int64_t level;
+
+	if ( ticks == 0 ) return;
+	level = (int64_t)s_locLevel + ticks;
+	if ( level < 0 ) level = 0;
+	if ( level > LOCAL_LEVEL_MAX ) level = LOCAL_LEVEL_MAX;
+	s_locLevel = (int)level;
+	s_locMute = false;          /* każdy obrót odcisza (tak samo jak w trybie SYNC) */
+	s_locCtrl++;
+	localApply();
+#endif
 }
 // ---------------------------------------------------------------------------------------------
 void AUDIO_MuteToggle( void ) {
+#if AUDIO_VOLUME_MODE == AUDIO_VOLUME_SYNC
 	if ( s_src != NULL && s_src->mute_toggle != NULL ) s_src->mute_toggle();
+#else
+	if ( s_locLevel <= 0 ) return;   /* poziom 0 to już cisza: nie ma czego wyciszać ani odciszać */
+	s_locMute = !s_locMute;
+	s_locCtrl++;
+	localApply();
+#endif
 }
 // ---------------------------------------------------------------------------------------------
 void AUDIO_MediaKey( AUDIO_MediaKey_t key ) {
